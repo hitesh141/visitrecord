@@ -13,14 +13,26 @@ enum StubNetworkMode {
   const StubNetworkMode(this.label);
 
   final String label;
+
+  static StubNetworkMode fromName(String? value) {
+    return StubNetworkMode.values.firstWhere(
+      (mode) => mode.name == value,
+      orElse: () => StubNetworkMode.online,
+    );
+  }
 }
 
 /// Local in-process stub endpoint simulating an idempotent `POST /visits` API.
+///
+/// When [connectivityCheck] is supplied, the stub also verifies real device
+/// network reachability so turning on Airplane Mode or disabling Wi-Fi/cellular
+/// data causes uploads to fail and queue for retry even in [StubNetworkMode.online].
 class StubSyncClient implements VisitSyncClient {
   StubSyncClient({
     this.mode = StubNetworkMode.online,
     this.latency = const Duration(milliseconds: 550),
     this.flakyFailureRate = 0.6,
+    this.connectivityCheck,
     Random? random,
   }) : _random = random ?? Random();
 
@@ -32,6 +44,7 @@ class StubSyncClient implements VisitSyncClient {
 
   final Duration latency;
   final double flakyFailureRate;
+  final Future<bool> Function()? connectivityCheck;
   final Random _random;
 
   StubNetworkMode mode;
@@ -51,17 +64,23 @@ class StubSyncClient implements VisitSyncClient {
       await Future<void>.delayed(latency);
     }
 
-    switch (mode) {
-      case StubNetworkMode.offline:
-        throw const SyncException('No signal — saved locally for retry');
-      case StubNetworkMode.flaky:
-        if (_random.nextDouble() < flakyFailureRate) {
-          final reason = _flakyErrors[_random.nextInt(_flakyErrors.length)];
-          throw SyncException(reason);
-        }
-        _syncedServerIds.add(visit.id);
-      case StubNetworkMode.online:
-        _syncedServerIds.add(visit.id);
+    if (mode == StubNetworkMode.offline) {
+      throw const SyncException('No signal — saved locally for retry');
     }
+
+    if (connectivityCheck != null) {
+      final reachable = await connectivityCheck!();
+      if (!reachable) {
+        throw const SyncException('No device network — saved locally for retry');
+      }
+    }
+
+    if (mode == StubNetworkMode.flaky &&
+        _random.nextDouble() < flakyFailureRate) {
+      final reason = _flakyErrors[_random.nextInt(_flakyErrors.length)];
+      throw SyncException(reason);
+    }
+
+    _syncedServerIds.add(visit.id);
   }
 }

@@ -264,5 +264,47 @@ void main() {
       expect(controller.todayVisits.single.syncStatus, SyncStatus.synced);
       expect(client.syncedServerIds, equals(<String>{'manual-retry-1'}));
     });
+
+    test(
+      'queues for retry when real device connectivity is offline even in Online stub mode',
+      () async {
+        var deviceOnline = false;
+        final store = InMemoryVisitStore();
+        final client = StubSyncClient(
+          mode: StubNetworkMode.online,
+          latency: Duration.zero,
+          connectivityCheck: () async => deviceOnline,
+        );
+        final fixedNow = DateTime(2026, 12, 17, 16, 0);
+
+        final controller = VisitSyncController(
+          store: store,
+          syncClient: client,
+          now: () => fixedNow,
+          idGenerator: () => 'airplane-mode-1',
+        );
+        addTearDown(controller.dispose);
+
+        await controller.initialize(autoSync: false);
+        await controller.logVisit(
+          shopName: 'Highway Kiosk',
+          outcome: VisitOutcome.followUp,
+          triggerSync: false,
+        );
+        await controller.syncPending();
+
+        expect(controller.todayVisits.single.syncStatus, SyncStatus.failed);
+        expect(
+          controller.todayVisits.single.lastError,
+          contains('No device network'),
+        );
+
+        deviceOnline = true;
+        await controller.syncPending(force: true);
+
+        expect(controller.todayVisits.single.syncStatus, SyncStatus.synced);
+        expect(client.syncedServerIds, contains('airplane-mode-1'));
+      },
+    );
   });
 }

@@ -16,10 +16,12 @@ class TodayVisitsScreen extends StatefulWidget {
     super.key,
     required this.controller,
     this.stubClient,
+    this.onStubModeChanged,
   });
 
   final VisitSyncController controller;
   final StubSyncClient? stubClient;
+  final ValueChanged<StubNetworkMode>? onStubModeChanged;
 
   @override
   State<TodayVisitsScreen> createState() => _TodayVisitsScreenState();
@@ -50,6 +52,7 @@ class _TodayVisitsScreenState extends State<TodayVisitsScreen> {
     setState(() {
       stub.mode = mode;
     });
+    widget.onStubModeChanged?.call(mode);
     if (mode == StubNetworkMode.online) {
       unawaited(widget.controller.syncPending(force: true));
     }
