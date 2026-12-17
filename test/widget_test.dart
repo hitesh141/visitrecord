@@ -180,4 +180,71 @@ void main() {
 
     controller.dispose();
   });
+
+  testWidgets('switches between Today, Yesterday, and All visits', (
+    WidgetTester tester,
+  ) async {
+    final fixedNow = DateTime(2026, 12, 17, 16, 0);
+    final seedVisits = <Visit>[
+      Visit(
+        id: 'today-v',
+        shopName: 'Today Corner Mart',
+        outcome: VisitOutcome.orderPlaced,
+        note: '',
+        visitedAt: DateTime(2026, 12, 17, 10, 0).toUtc(),
+        syncStatus: SyncStatus.synced,
+      ),
+      Visit(
+        id: 'yesterday-v',
+        shopName: 'Yesterday Bakery',
+        outcome: VisitOutcome.followUp,
+        note: '',
+        visitedAt: DateTime(2026, 12, 16, 15, 0).toUtc(),
+        syncStatus: SyncStatus.synced,
+      ),
+      Visit(
+        id: 'older-v',
+        shopName: 'Last Week Hardware',
+        outcome: VisitOutcome.notInterested,
+        note: '',
+        visitedAt: DateTime(2026, 12, 12, 11, 0).toUtc(),
+        syncStatus: SyncStatus.synced,
+      ),
+    ];
+
+    final controller = VisitSyncController(
+      store: InMemoryVisitStore(seedVisits),
+      syncClient: StubSyncClient(latency: Duration.zero),
+      now: () => fixedNow,
+    );
+    await controller.initialize(autoSync: false);
+
+    await tester.pumpWidget(FieldVisitsApp(controller: controller));
+    await tester.pumpAndSettle();
+
+    // Default is Today.
+    expect(find.text('Today Corner Mart'), findsOneWidget);
+    expect(find.text('Yesterday Bakery'), findsNothing);
+    expect(find.text('Last Week Hardware'), findsNothing);
+
+    // Switch to Yesterday.
+    await tester.tap(find.text('Yesterday'));
+    await tester.pump();
+    expect(find.text('Yesterday Bakery'), findsOneWidget);
+    expect(find.text('Today Corner Mart'), findsNothing);
+
+    // Switch to All (inside date_scope_selector to avoid collision with filter chip).
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const Key('date_scope_selector')),
+        matching: find.text('All'),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Today Corner Mart'), findsOneWidget);
+    expect(find.text('Yesterday Bakery'), findsOneWidget);
+    expect(find.text('Last Week Hardware'), findsOneWidget);
+
+    controller.dispose();
+  });
 }

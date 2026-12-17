@@ -57,6 +57,15 @@ class VisitSyncController extends ChangeNotifier {
     return List<Visit>.unmodifiable(filtered);
   }
 
+  /// Visits logged on the previous local calendar day, newest first.
+  List<Visit> get yesterdayVisits {
+    final yesterday = _now().subtract(const Duration(days: 1));
+    final filtered =
+        _visits.where((visit) => visit.isOnLocalDay(yesterday)).toList()
+          ..sort((a, b) => b.visitedAt.compareTo(a.visitedAt));
+    return List<Visit>.unmodifiable(filtered);
+  }
+
   int get syncedTodayCount =>
       todayVisits.where((v) => v.syncStatus == SyncStatus.synced).length;
 

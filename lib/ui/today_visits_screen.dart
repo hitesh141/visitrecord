@@ -17,10 +17,13 @@ class TodayVisitsScreen extends StatefulWidget {
   State<TodayVisitsScreen> createState() => _TodayVisitsScreenState();
 }
 
+enum _DateScope { today, yesterday, all }
+
 enum _SyncFilter { all, synced, unsynced }
 
 class _TodayVisitsScreenState extends State<TodayVisitsScreen> {
   final TextEditingController _searchController = TextEditingController();
+  _DateScope _dateScope = _DateScope.today;
   String _searchQuery = '';
   _SyncFilter _syncFilter = _SyncFilter.all;
   VisitOutcome? _outcomeFilter;
@@ -102,25 +105,53 @@ class _TodayVisitsScreenState extends State<TodayVisitsScreen> {
       listenable: widget.controller,
       builder: (context, _) {
         final controller = widget.controller;
-        final todayVisits = controller.todayVisits;
-        final visibleVisits = _applyFilters(todayVisits);
-        final dateSubtitle = DateFormat(
-          'EEEE, MMM d',
-        ).format(controller.currentTime.toLocal());
+        final scopedVisits = switch (_dateScope) {
+          _DateScope.today => controller.todayVisits,
+          _DateScope.yesterday => controller.yesterdayVisits,
+          _DateScope.all => controller.allVisits,
+        };
+        final visibleVisits = _applyFilters(scopedVisits);
+        final scopedSyncedCount =
+            scopedVisits.where((v) => v.syncStatus == SyncStatus.synced).length;
+        final scopedUnsyncedCount =
+            scopedVisits.where((v) => v.needsSync).length;
+
+        final nowLocal = controller.currentTime.toLocal();
+        final (String title, String subtitle, String countLabel) =
+            switch (_dateScope) {
+              _DateScope.today => (
+                "Today's Visits",
+                DateFormat('EEEE, MMM d').format(nowLocal),
+                'Logged today',
+              ),
+              _DateScope.yesterday => (
+                "Yesterday's Visits",
+                DateFormat(
+                  'EEEE, MMM d',
+                ).format(nowLocal.subtract(const Duration(days: 1))),
+                'Yesterday',
+              ),
+              _DateScope.all => ('All Visits', 'All recorded days', 'Total'),
+            };
         final carryOverUnsynced =
-            controller.totalUnsyncedCount - controller.unsyncedTodayCount;
+            _dateScope == _DateScope.today
+                ? controller.totalUnsyncedCount - controller.unsyncedTodayCount
+                : 0;
 
         return Scaffold(
           appBar: AppBar(
             title: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                const Text(
-                  "Today's Visits",
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
                 Text(
-                  dateSubtitle,
+                  subtitle,
                   style: const TextStyle(
                     fontSize: 12.5,
                     color: AppTheme.inkMuted,
@@ -154,12 +185,17 @@ class _TodayVisitsScreenState extends State<TodayVisitsScreen> {
           body: Column(
             children: <Widget>[
               _SummaryHeader(
-                todayCount: todayVisits.length,
-                syncedCount: controller.syncedTodayCount,
-                unsyncedCount: controller.unsyncedTodayCount,
+                countLabel: countLabel,
+                scopedCount: scopedVisits.length,
+                syncedCount: scopedSyncedCount,
+                unsyncedCount: scopedUnsyncedCount,
                 carryOverUnsynced: carryOverUnsynced,
+                dateScope: _dateScope,
+                onDateScopeChanged: (scope) {
+                  setState(() => _dateScope = scope);
+                },
               ),
-              if (controller.isInitialized && todayVisits.isNotEmpty)
+              if (controller.isInitialized && scopedVisits.isNotEmpty)
                 _SearchAndFilterBar(
                   searchController: _searchController,
                   searchQuery: _searchQuery,
@@ -187,8 +223,11 @@ class _TodayVisitsScreenState extends State<TodayVisitsScreen> {
                 child:
                     !controller.isInitialized
                         ? const Center(child: CircularProgressIndicator())
-                        : todayVisits.isEmpty
-                        ? _EmptyState(onLogVisit: _openLogVisitForm)
+                        : scopedVisits.isEmpty
+                        ? _EmptyState(
+                          dateScope: _dateScope,
+                          onLogVisit: _openLogVisitForm,
+                        )
                         : visibleVisits.isEmpty
                         ? _NoMatchesState(
                           hasActiveFilters: _hasActiveFilters,
@@ -206,6 +245,7 @@ class _TodayVisitsScreenState extends State<TodayVisitsScreen> {
                               return VisitCard(
                                 key: ValueKey<String>(visit.id),
                                 visit: visit,
+                                showDate: _dateScope != _DateScope.today,
                                 onRetry: () => controller.retryVisit(visit.id),
                               );
                             },
@@ -228,16 +268,22 @@ class _TodayVisitsScreenState extends State<TodayVisitsScreen> {
 
 class _SummaryHeader extends StatelessWidget {
   const _SummaryHeader({
-    required this.todayCount,
+    required this.countLabel,
+    required this.scopedCount,
     required this.syncedCount,
     required this.unsyncedCount,
     required this.carryOverUnsynced,
+    required this.dateScope,
+    required this.onDateScopeChanged,
   });
 
-  final int todayCount;
+  final String countLabel;
+  final int scopedCount;
   final int syncedCount;
   final int unsyncedCount;
   final int carryOverUnsynced;
+  final _DateScope dateScope;
+  final ValueChanged<_DateScope> onDateScopeChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -247,16 +293,49 @@ class _SummaryHeader extends StatelessWidget {
         color: Colors.white,
         border: Border(bottom: BorderSide(color: AppTheme.cardBorder)),
       ),
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
+          SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<_DateScope>(
+              key: const Key('date_scope_selector'),
+              showSelectedIcon: false,
+              style: ButtonStyle(
+                visualDensity: VisualDensity.compact,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                textStyle: WidgetStateProperty.all(
+                  const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                ),
+              ),
+              segments: const <ButtonSegment<_DateScope>>[
+                ButtonSegment<_DateScope>(
+                  value: _DateScope.today,
+                  label: Text('Today'),
+                ),
+                ButtonSegment<_DateScope>(
+                  value: _DateScope.yesterday,
+                  label: Text('Yesterday'),
+                ),
+                ButtonSegment<_DateScope>(
+                  value: _DateScope.all,
+                  label: Text('All'),
+                ),
+              ],
+              selected: <_DateScope>{dateScope},
+              onSelectionChanged: (selection) {
+                onDateScopeChanged(selection.first);
+              },
+            ),
+          ),
+          const SizedBox(height: 10),
           Row(
             children: <Widget>[
               Expanded(
                 child: _MetricTile(
-                  label: 'Logged today',
-                  value: '$todayCount',
+                  label: countLabel,
+                  value: '$scopedCount',
                   valueColor: AppTheme.inkPrimary,
                 ),
               ),
@@ -339,12 +418,19 @@ class _MetricTile extends StatelessWidget {
 }
 
 class _EmptyState extends StatelessWidget {
-  const _EmptyState({required this.onLogVisit});
+  const _EmptyState({required this.dateScope, required this.onLogVisit});
 
+  final _DateScope dateScope;
   final VoidCallback onLogVisit;
 
   @override
   Widget build(BuildContext context) {
+    final headline = switch (dateScope) {
+      _DateScope.today => 'No visits logged today',
+      _DateScope.yesterday => 'No visits logged yesterday',
+      _DateScope.all => 'No visits logged yet',
+    };
+
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(32),
@@ -364,9 +450,9 @@ class _EmptyState extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 16),
-            const Text(
-              'No visits logged today',
-              style: TextStyle(
+            Text(
+              headline,
+              style: const TextStyle(
                 fontSize: 17,
                 fontWeight: FontWeight.w700,
                 color: AppTheme.inkPrimary,

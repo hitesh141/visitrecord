@@ -11,14 +11,20 @@ class VisitCard extends StatelessWidget {
     super.key,
     required this.visit,
     required this.onRetry,
+    this.showDate = false,
   });
 
   final Visit visit;
   final VoidCallback onRetry;
+  final bool showDate;
 
   @override
   Widget build(BuildContext context) {
-    final timeLabel = DateFormat.jm().format(visit.visitedAt.toLocal());
+    final localTime = visit.visitedAt.toLocal();
+    final timeLabel =
+        showDate
+            ? DateFormat('MMM d, h:mm a').format(localTime)
+            : DateFormat.jm().format(localTime);
 
     return Card(
       child: Padding(
