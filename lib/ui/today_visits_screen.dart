@@ -27,7 +27,67 @@ class TodayVisitsScreen extends StatefulWidget {
   State<TodayVisitsScreen> createState() => _TodayVisitsScreenState();
 }
 
+enum _SyncFilter { all, synced, unsynced }
+
 class _TodayVisitsScreenState extends State<TodayVisitsScreen> {
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
+  _SyncFilter _syncFilter = _SyncFilter.all;
+  VisitOutcome? _outcomeFilter;
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  bool get _hasActiveFilters =>
+      _searchQuery.trim().isNotEmpty ||
+      _syncFilter != _SyncFilter.all ||
+      _outcomeFilter != null;
+
+  void _clearFilters() {
+    _searchController.clear();
+    setState(() {
+      _searchQuery = '';
+      _syncFilter = _SyncFilter.all;
+      _outcomeFilter = null;
+    });
+  }
+
+  List<Visit> _applyFilters(List<Visit> visits) {
+    final query = _searchQuery.trim().toLowerCase();
+    return visits
+        .where((visit) {
+          switch (_syncFilter) {
+            case _SyncFilter.all:
+              break;
+            case _SyncFilter.synced:
+              if (visit.syncStatus != SyncStatus.synced) return false;
+            case _SyncFilter.unsynced:
+              if (!visit.needsSync) return false;
+          }
+
+          if (_outcomeFilter != null && visit.outcome != _outcomeFilter) {
+            return false;
+          }
+
+          if (query.isNotEmpty) {
+            final matchesShop = visit.shopName.toLowerCase().contains(query);
+            final matchesNote = visit.note.toLowerCase().contains(query);
+            final matchesOutcome = visit.outcome.label.toLowerCase().contains(
+              query,
+            );
+            if (!matchesShop && !matchesNote && !matchesOutcome) {
+              return false;
+            }
+          }
+
+          return true;
+        })
+        .toList(growable: false);
+  }
+
   Future<void> _openLogVisitForm() async {
     final savedVisit = await Navigator.of(context).push<Visit>(
       MaterialPageRoute<Visit>(
@@ -65,6 +125,7 @@ class _TodayVisitsScreenState extends State<TodayVisitsScreen> {
       builder: (context, _) {
         final controller = widget.controller;
         final todayVisits = controller.todayVisits;
+        final visibleVisits = _applyFilters(todayVisits);
         final dateSubtitle = DateFormat(
           'EEEE, MMM d',
         ).format(controller.currentTime.toLocal());
@@ -122,21 +183,50 @@ class _TodayVisitsScreenState extends State<TodayVisitsScreen> {
                 stubMode: widget.stubClient?.mode,
                 onModeChanged: _setStubMode,
               ),
+              if (controller.isInitialized && todayVisits.isNotEmpty)
+                _SearchAndFilterBar(
+                  searchController: _searchController,
+                  searchQuery: _searchQuery,
+                  syncFilter: _syncFilter,
+                  outcomeFilter: _outcomeFilter,
+                  onSearchChanged: (value) {
+                    setState(() => _searchQuery = value);
+                  },
+                  onClearSearch: () {
+                    _searchController.clear();
+                    setState(() => _searchQuery = '');
+                  },
+                  onSyncFilterChanged: (filter) {
+                    setState(() => _syncFilter = filter);
+                  },
+                  onOutcomeFilterChanged: (outcome) {
+                    setState(() {
+                      _outcomeFilter =
+                          _outcomeFilter == outcome ? null : outcome;
+                    });
+                  },
+                  onResetAll: _clearFilters,
+                ),
               Expanded(
                 child:
                     !controller.isInitialized
                         ? const Center(child: CircularProgressIndicator())
                         : todayVisits.isEmpty
                         ? _EmptyState(onLogVisit: _openLogVisitForm)
+                        : visibleVisits.isEmpty
+                        ? _NoMatchesState(
+                          hasActiveFilters: _hasActiveFilters,
+                          onClearFilters: _clearFilters,
+                        )
                         : RefreshIndicator(
                           onRefresh: () => controller.syncPending(force: true),
                           child: ListView.separated(
                             padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
-                            itemCount: todayVisits.length,
+                            itemCount: visibleVisits.length,
                             separatorBuilder:
                                 (_, __) => const SizedBox(height: 10),
                             itemBuilder: (context, index) {
-                              final visit = todayVisits[index];
+                              final visit = visibleVisits[index];
                               return VisitCard(
                                 key: ValueKey<String>(visit.id),
                                 visit: visit,
@@ -372,6 +462,183 @@ class _EmptyState extends StatelessWidget {
               icon: const Icon(Icons.add_rounded),
               label: const Text('Log your first visit'),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SearchAndFilterBar extends StatelessWidget {
+  const _SearchAndFilterBar({
+    required this.searchController,
+    required this.searchQuery,
+    required this.syncFilter,
+    required this.outcomeFilter,
+    required this.onSearchChanged,
+    required this.onClearSearch,
+    required this.onSyncFilterChanged,
+    required this.onOutcomeFilterChanged,
+    required this.onResetAll,
+  });
+
+  final TextEditingController searchController;
+  final String searchQuery;
+  final _SyncFilter syncFilter;
+  final VisitOutcome? outcomeFilter;
+  final ValueChanged<String> onSearchChanged;
+  final VoidCallback onClearSearch;
+  final ValueChanged<_SyncFilter> onSyncFilterChanged;
+  final ValueChanged<VisitOutcome> onOutcomeFilterChanged;
+  final VoidCallback onResetAll;
+
+  @override
+  Widget build(BuildContext context) {
+    final isAllSelected =
+        syncFilter == _SyncFilter.all && outcomeFilter == null;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+      decoration: const BoxDecoration(
+        color: AppTheme.canvas,
+        border: Border(bottom: BorderSide(color: AppTheme.cardBorder)),
+      ),
+      child: Column(
+        children: <Widget>[
+          TextField(
+            key: const Key('visits_search_field'),
+            controller: searchController,
+            onChanged: onSearchChanged,
+            textInputAction: TextInputAction.search,
+            decoration: InputDecoration(
+              hintText: 'Search shop name or note...',
+              isDense: true,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 10,
+              ),
+              prefixIcon: const Icon(Icons.search_rounded, size: 20),
+              suffixIcon:
+                  searchQuery.isNotEmpty
+                      ? IconButton(
+                        key: const Key('clear_search_button'),
+                        tooltip: 'Clear search',
+                        icon: const Icon(Icons.close_rounded, size: 18),
+                        onPressed: onClearSearch,
+                      )
+                      : null,
+            ),
+          ),
+          const SizedBox(height: 8),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: <Widget>[
+                FilterChip(
+                  key: const Key('filter_sync_all'),
+                  label: const Text('All'),
+                  selected: isAllSelected,
+                  visualDensity: VisualDensity.compact,
+                  onSelected: (_) => onResetAll(),
+                ),
+                const SizedBox(width: 6),
+                FilterChip(
+                  key: const Key('filter_sync_unsynced'),
+                  label: const Text('Unsynced'),
+                  selected: syncFilter == _SyncFilter.unsynced,
+                  visualDensity: VisualDensity.compact,
+                  onSelected: (selected) {
+                    onSyncFilterChanged(
+                      selected ? _SyncFilter.unsynced : _SyncFilter.all,
+                    );
+                  },
+                ),
+                const SizedBox(width: 6),
+                FilterChip(
+                  key: const Key('filter_sync_synced'),
+                  label: const Text('Synced'),
+                  selected: syncFilter == _SyncFilter.synced,
+                  visualDensity: VisualDensity.compact,
+                  onSelected: (selected) {
+                    onSyncFilterChanged(
+                      selected ? _SyncFilter.synced : _SyncFilter.all,
+                    );
+                  },
+                ),
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 8),
+                  child: SizedBox(
+                    height: 20,
+                    child: VerticalDivider(width: 1, color: AppTheme.cardBorder),
+                  ),
+                ),
+                ...VisitOutcome.values.map((outcome) {
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: FilterChip(
+                      key: Key('filter_outcome_${outcome.key}'),
+                      label: Text(outcome.label),
+                      selected: outcomeFilter == outcome,
+                      visualDensity: VisualDensity.compact,
+                      onSelected: (_) => onOutcomeFilterChanged(outcome),
+                    ),
+                  );
+                }),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _NoMatchesState extends StatelessWidget {
+  const _NoMatchesState({
+    required this.hasActiveFilters,
+    required this.onClearFilters,
+  });
+
+  final bool hasActiveFilters;
+  final VoidCallback onClearFilters;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            const Icon(
+              Icons.filter_list_off_rounded,
+              size: 36,
+              color: AppTheme.inkMuted,
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'No matching visits',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                color: AppTheme.inkPrimary,
+              ),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'Try a different search term or clear your active filters.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 13.5, color: AppTheme.inkMuted),
+            ),
+            if (hasActiveFilters) ...<Widget>[
+              const SizedBox(height: 14),
+              OutlinedButton(
+                key: const Key('clear_filters_button'),
+                onPressed: onClearFilters,
+                child: const Text('Clear filters'),
+              ),
+            ],
           ],
         ),
       ),

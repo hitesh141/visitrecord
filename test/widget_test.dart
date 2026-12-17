@@ -1,7 +1,9 @@
 import 'package:field_visits/data/visit_store.dart';
 import 'package:field_visits/main.dart';
+import 'package:field_visits/models/visit.dart';
 import 'package:field_visits/sync/stub_sync_client.dart';
 import 'package:field_visits/sync/sync_engine.dart';
+import 'package:field_visits/ui/widgets/visit_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -59,7 +61,13 @@ void main() {
 
       // Visit appears on Today's Visits queued for retry.
       expect(find.text('Sharma General Store'), findsOneWidget);
-      expect(find.text('Order Placed'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(VisitCard),
+          matching: find.text('Order Placed'),
+        ),
+        findsOneWidget,
+      );
       expect(find.text('Restock 10 packs on Monday'), findsOneWidget);
       expect(find.text('Retry queued'), findsOneWidget);
 
@@ -87,9 +95,98 @@ void main() {
       await tester.tap(find.text('Online'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Synced'), findsAtLeastNWidgets(1));
+      expect(
+        find.descendant(
+          of: find.byType(VisitCard),
+          matching: find.text('Synced'),
+        ),
+        findsOneWidget,
+      );
       expect(find.text('Retry queued'), findsNothing);
       expect(stubClient.syncedServerIds.length, 1);
     },
   );
+
+  testWidgets('searches and filters visits by sync status and outcome', (
+    WidgetTester tester,
+  ) async {
+    final fixedNow = DateTime(2026, 12, 17, 16, 0);
+    final seedVisits = <Visit>[
+      Visit(
+        id: 'v-1',
+        shopName: 'Sharma General Store',
+        outcome: VisitOutcome.orderPlaced,
+        note: 'Ordered tea packs',
+        visitedAt: fixedNow.subtract(const Duration(minutes: 30)).toUtc(),
+        syncStatus: SyncStatus.synced,
+        syncedAt: fixedNow.subtract(const Duration(minutes: 29)).toUtc(),
+      ),
+      Visit(
+        id: 'v-2',
+        shopName: 'Patel Medicals',
+        outcome: VisitOutcome.shopClosed,
+        note: 'Lunch break until 3pm',
+        visitedAt: fixedNow.subtract(const Duration(minutes: 10)).toUtc(),
+        syncStatus: SyncStatus.failed,
+        retryCount: 1,
+        nextRetryAt: fixedNow.add(const Duration(minutes: 5)).toUtc(),
+        lastError: 'No signal',
+      ),
+    ];
+
+    final stubClient = StubSyncClient(
+      mode: StubNetworkMode.offline,
+      latency: Duration.zero,
+    );
+    final controller = VisitSyncController(
+      store: InMemoryVisitStore(seedVisits),
+      syncClient: stubClient,
+      now: () => fixedNow,
+    );
+    await controller.initialize(autoSync: false);
+
+    await tester.pumpWidget(
+      FieldVisitsApp(controller: controller, stubClient: stubClient),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Sharma General Store'), findsOneWidget);
+    expect(find.text('Patel Medicals'), findsOneWidget);
+
+    // Search by note text.
+    await tester.enterText(
+      find.byKey(const Key('visits_search_field')),
+      'lunch',
+    );
+    await tester.pump();
+    expect(find.text('Patel Medicals'), findsOneWidget);
+    expect(find.text('Sharma General Store'), findsNothing);
+
+    // Clear search -> both return.
+    await tester.tap(find.byKey(const Key('clear_search_button')));
+    await tester.pump();
+    expect(find.text('Sharma General Store'), findsOneWidget);
+    expect(find.text('Patel Medicals'), findsOneWidget);
+
+    // Filter by Synced status.
+    await tester.tap(find.byKey(const Key('filter_sync_synced')));
+    await tester.pump();
+    expect(find.text('Sharma General Store'), findsOneWidget);
+    expect(find.text('Patel Medicals'), findsNothing);
+
+    // Combine with non-matching outcome -> shows empty filtered state + clear.
+    final shopClosedChip = find.byKey(const Key('filter_outcome_shop_closed'));
+    await tester.ensureVisible(shopClosedChip);
+    await tester.pumpAndSettle();
+    await tester.tap(shopClosedChip);
+    await tester.pump();
+    expect(find.text('No matching visits'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('clear_filters_button')));
+    await tester.pump();
+    expect(find.text('Sharma General Store'), findsOneWidget);
+    expect(find.text('Patel Medicals'), findsOneWidget);
+
+    controller.dispose();
+  });
 }
