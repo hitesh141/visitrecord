@@ -26,10 +26,7 @@ void main() {
       addTearDown(firstSessionController.dispose);
 
       await tester.pumpWidget(
-        FieldVisitsApp(
-          controller: firstSessionController,
-          stubClient: stubClient,
-        ),
+        FieldVisitsApp(controller: firstSessionController),
       );
       await tester.pumpAndSettle();
 
@@ -79,20 +76,16 @@ void main() {
       );
       addTearDown(restartedController.dispose);
 
-      await tester.pumpWidget(
-        FieldVisitsApp(
-          controller: restartedController,
-          stubClient: stubClient,
-        ),
-      );
+      await tester.pumpWidget(FieldVisitsApp(controller: restartedController));
       await tester.pumpAndSettle();
 
       // Visit is still there after restart.
       expect(find.text('Sharma General Store'), findsOneWidget);
       expect(find.text('Retry queued'), findsOneWidget);
 
-      // Switch stub endpoint back to Online -> syncs automatically.
-      await tester.tap(find.text('Online'));
+      // Signal returns -> tapping Sync now uploads the queued visit.
+      stubClient.mode = StubNetworkMode.online;
+      await tester.tap(find.byKey(const Key('sync_now_button')));
       await tester.pumpAndSettle();
 
       expect(
@@ -145,9 +138,7 @@ void main() {
     );
     await controller.initialize(autoSync: false);
 
-    await tester.pumpWidget(
-      FieldVisitsApp(controller: controller, stubClient: stubClient),
-    );
+    await tester.pumpWidget(FieldVisitsApp(controller: controller));
     await tester.pumpAndSettle();
 
     expect(find.text('Sharma General Store'), findsOneWidget);

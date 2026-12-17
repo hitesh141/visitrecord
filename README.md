@@ -21,13 +21,13 @@ flutter test
 
 ## How to Test Offline & Retry Behavior
 
-The top of **Today's Visits** includes a **Stub endpoint** toggle (`Online` / `Offline`) that controls the built-in local sync stub (`lib/sync/stub_sync_client.dart`). The stub also checks real device connectivity, so turning on Airplane Mode or disabling Wi-Fi/mobile data behaves as offline too:
+Sync runs against a local stub endpoint (`lib/sync/stub_sync_client.dart`) that checks real device connectivity (`NetworkInterface.list` + DNS lookup on mobile/desktop, `navigator.onLine` on web):
 
-1. Switch the stub endpoint to **Offline** (or turn off Wi-Fi/mobile data on your device).
+1. Turn on **Airplane Mode** or disable Wi-Fi/mobile data on your device (or toggle **Offline** in Chrome DevTools on web).
 2. Tap **Log Visit**, enter a shop name, choose an outcome, add a note, and tap **Save Visit**.
 3. The visit appears immediately on **Today's Visits** marked **Retry queued**, and automatic exponential-backoff retries (`2s -> 4s -> 8s -> 16s -> 30s`) are scheduled in the background.
 4. Force-quit and relaunch the app — the visit is still there, loaded from local disk.
-5. Switch back to **Online** (or restore device connectivity) to sync pending visits immediately to **Synced**.
+5. Turn Wi-Fi/mobile data back on — pending visits sync automatically on the next retry (or immediately via **Sync now** / **Retry** / pull-to-refresh).
 
 ## Architecture
 

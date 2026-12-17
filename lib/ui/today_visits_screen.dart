@@ -1,27 +1,17 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../models/visit.dart';
-import '../sync/stub_sync_client.dart';
 import '../sync/sync_engine.dart';
 import 'log_visit_screen.dart';
 import 'theme.dart';
 import 'widgets/visit_card.dart';
 
-/// Screen 1: Today's logged shop visits, sync summary, and stub network toggle.
+/// Screen 1: Today's logged shop visits, sync summary, search, and filters.
 class TodayVisitsScreen extends StatefulWidget {
-  const TodayVisitsScreen({
-    super.key,
-    required this.controller,
-    this.stubClient,
-    this.onStubModeChanged,
-  });
+  const TodayVisitsScreen({super.key, required this.controller});
 
   final VisitSyncController controller;
-  final StubSyncClient? stubClient;
-  final ValueChanged<StubNetworkMode>? onStubModeChanged;
 
   @override
   State<TodayVisitsScreen> createState() => _TodayVisitsScreenState();
@@ -106,18 +96,6 @@ class _TodayVisitsScreenState extends State<TodayVisitsScreen> {
       );
   }
 
-  void _setStubMode(StubNetworkMode mode) {
-    final stub = widget.stubClient;
-    if (stub == null) return;
-    setState(() {
-      stub.mode = mode;
-    });
-    widget.onStubModeChanged?.call(mode);
-    if (mode == StubNetworkMode.online) {
-      unawaited(widget.controller.syncPending(force: true));
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -180,8 +158,6 @@ class _TodayVisitsScreenState extends State<TodayVisitsScreen> {
                 syncedCount: controller.syncedTodayCount,
                 unsyncedCount: controller.unsyncedTodayCount,
                 carryOverUnsynced: carryOverUnsynced,
-                stubMode: widget.stubClient?.mode,
-                onModeChanged: _setStubMode,
               ),
               if (controller.isInitialized && todayVisits.isNotEmpty)
                 _SearchAndFilterBar(
@@ -256,16 +232,12 @@ class _SummaryHeader extends StatelessWidget {
     required this.syncedCount,
     required this.unsyncedCount,
     required this.carryOverUnsynced,
-    required this.stubMode,
-    required this.onModeChanged,
   });
 
   final int todayCount;
   final int syncedCount;
   final int unsyncedCount;
   final int carryOverUnsynced;
-  final StubNetworkMode? stubMode;
-  final ValueChanged<StubNetworkMode> onModeChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -318,52 +290,6 @@ class _SummaryHeader extends StatelessWidget {
                 color: Color(0xFFB06000),
                 fontWeight: FontWeight.w500,
               ),
-            ),
-          ],
-          if (stubMode != null) ...<Widget>[
-            const SizedBox(height: 12),
-            Row(
-              children: <Widget>[
-                const Text(
-                  'Stub endpoint:',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    color: AppTheme.inkMuted,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: SegmentedButton<StubNetworkMode>(
-                    key: const Key('network_mode_selector'),
-                    showSelectedIcon: false,
-                    style: ButtonStyle(
-                      visualDensity: VisualDensity.compact,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      textStyle: WidgetStateProperty.all(
-                        const TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    segments: const <ButtonSegment<StubNetworkMode>>[
-                      ButtonSegment<StubNetworkMode>(
-                        value: StubNetworkMode.online,
-                        label: Text('Online'),
-                      ),
-                      ButtonSegment<StubNetworkMode>(
-                        value: StubNetworkMode.offline,
-                        label: Text('Offline'),
-                      ),
-                    ],
-                    selected: <StubNetworkMode>{stubMode!},
-                    onSelectionChanged: (selection) {
-                      onModeChanged(selection.first);
-                    },
-                  ),
-                ),
-              ],
             ),
           ],
         ],
