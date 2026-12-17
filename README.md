@@ -21,14 +21,13 @@ flutter test
 
 ## How to Test Offline & Retry Behavior
 
-The top of **Today's Visits** includes a **Stub endpoint** toggle (`Online`, `Flaky`, `Offline`) that controls the built-in local sync stub (`lib/sync/stub_sync_client.dart`):
+The top of **Today's Visits** includes a **Stub endpoint** toggle (`Online` / `Offline`) that controls the built-in local sync stub (`lib/sync/stub_sync_client.dart`). The stub also checks real device connectivity, so turning on Airplane Mode or disabling Wi-Fi/mobile data behaves as offline too:
 
-1. Switch the stub endpoint to **Offline**.
+1. Switch the stub endpoint to **Offline** (or turn off Wi-Fi/mobile data on your device).
 2. Tap **Log Visit**, enter a shop name, choose an outcome, add a note, and tap **Save Visit**.
-3. The visit appears immediately on **Today's Visits** marked **Retry queued**.
+3. The visit appears immediately on **Today's Visits** marked **Retry queued**, and automatic exponential-backoff retries (`2s -> 4s -> 8s -> 16s -> 30s`) are scheduled in the background.
 4. Force-quit and relaunch the app — the visit is still there, loaded from local disk.
-5. Switch to **Flaky** to watch automatic exponential backoff retries (`2s -> 4s -> 8s -> 16s -> 30s`) or tap **Retry** on an individual card.
-6. Switch to **Online** to trigger an immediate sync pass and watch pending visits turn **Synced**.
+5. Switch back to **Online** (or restore device connectivity) to sync pending visits immediately to **Synced**.
 
 ## Architecture
 
@@ -43,7 +42,7 @@ lib/
 │   └── store_factory*.dart            # Platform conditional wiring (IO vs Web)
 ├── sync/
 │   ├── sync_client.dart               # Transport interface + SyncException
-│   ├── stub_sync_client.dart          # Idempotent local stub with Online/Flaky/Offline modes
+│   ├── stub_sync_client.dart          # Idempotent local stub with Online/Offline modes + connectivity check
 │   └── sync_engine.dart               # Offline-first queue, crash recovery, exponential backoff
 └── ui/
     ├── today_visits_screen.dart       # Screen 1: Today's visits, summary metrics, sync controls

@@ -1,13 +1,10 @@
-import 'dart:math';
-
 import '../models/visit.dart';
 import 'sync_client.dart';
 
 /// Simulated network states exposed by [StubSyncClient] so reviewers and agents
-/// can test offline queueing and flaky-signal retries locally.
+/// can test offline queueing and retry behavior locally.
 enum StubNetworkMode {
   online('Online'),
-  flaky('Flaky'),
   offline('Offline');
 
   const StubNetworkMode(this.label);
@@ -31,21 +28,11 @@ class StubSyncClient implements VisitSyncClient {
   StubSyncClient({
     this.mode = StubNetworkMode.online,
     this.latency = const Duration(milliseconds: 550),
-    this.flakyFailureRate = 0.6,
     this.connectivityCheck,
-    Random? random,
-  }) : _random = random ?? Random();
-
-  static const List<String> _flakyErrors = <String>[
-    'Connection timed out',
-    'Signal dropped mid-upload',
-    'Server temporarily unavailable (503)',
-  ];
+  });
 
   final Duration latency;
-  final double flakyFailureRate;
   final Future<bool> Function()? connectivityCheck;
-  final Random _random;
 
   StubNetworkMode mode;
   int _attemptCount = 0;
@@ -73,12 +60,6 @@ class StubSyncClient implements VisitSyncClient {
       if (!reachable) {
         throw const SyncException('No device network — saved locally for retry');
       }
-    }
-
-    if (mode == StubNetworkMode.flaky &&
-        _random.nextDouble() < flakyFailureRate) {
-      final reason = _flakyErrors[_random.nextInt(_flakyErrors.length)];
-      throw SyncException(reason);
     }
 
     _syncedServerIds.add(visit.id);

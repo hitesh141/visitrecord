@@ -263,10 +263,6 @@ class _SummaryHeader extends StatelessWidget {
                         label: Text('Online'),
                       ),
                       ButtonSegment<StubNetworkMode>(
-                        value: StubNetworkMode.flaky,
-                        label: Text('Flaky'),
-                      ),
-                      ButtonSegment<StubNetworkMode>(
                         value: StubNetworkMode.offline,
                         label: Text('Offline'),
                       ),
